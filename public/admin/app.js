@@ -563,10 +563,7 @@ $('#addProductBtn')?.addEventListener('click', () => openProductModal())
 productModal.querySelectorAll('[data-close-product]').forEach((el) => el.addEventListener('click', closeProductModal))
 
 // Reads the chosen file and pushes it to storage.
-// Returns {} when no file was picked, {url} on success, or {error} when the
-// upload failed — the caller saves the other fields either way, but a failure
-// has to be reported rather than swallowed: the owner asked for a new photo and
-// would otherwise be told the product saved and assume the picture changed too.
+// Returns {} when no file was picked, {url} on success, or {error} on failure.
 async function uploadChosenPhoto(fileInput, idForName) {
   const file = fileInput?.files?.[0]
   if (!file) return {}
@@ -613,6 +610,8 @@ $('#productForm').addEventListener('submit', async (e) => {
   submit.disabled = true
   try {
     const photo = await uploadChosenPhoto(f.photo, id)
+    if (photo.error) throw new Error(`Photo upload failed: ${photo.error}. The product was not saved. Please retry.`)
+    if (!wasEditing && !photo.url) throw new Error('Choose a product photo before saving.')
     if (photo.url) body.image = photo.url
 
     if (wasEditing) {
@@ -623,15 +622,6 @@ $('#productForm').addEventListener('submit', async (e) => {
     }
     loadProducts()
     loadOverview()
-
-    if (photo.error) {
-      // Everything except the picture saved. Keep the dialog open and say so
-      // inline, because a toast here is immediately replaced and missed.
-      f.photo.value = ''
-      err.textContent = `${body.name} saved, but the photo was not changed — ${photo.error}`
-      err.hidden = false
-      return
-    }
 
     closeProductModal()
     f.reset()

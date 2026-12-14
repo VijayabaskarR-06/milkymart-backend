@@ -281,9 +281,13 @@ describe('admin', () => {
 
   test('a product added by admin shows up for the app', async () => {
     const id = `test-item-${Date.now()}`
-    await call('/api/admin/products', { method: 'POST', token: admin.token, body: { id, name: 'Test Item', price: 10 } })
+    const missingPhoto = await call('/api/admin/products', { method: 'POST', token: admin.token, body: { id, name: 'Test Item', price: 10 } })
+    assert.equal(missingPhoto.status, 400)
+    const image = 'https://example.com/test-product.png'
+    const created = await call('/api/admin/products', { method: 'POST', token: admin.token, body: { id, name: 'Test Item', price: 10, image } })
+    assert.equal(created.status, 201)
     const catalog = (await call('/api/products')).data
-    assert.ok(catalog.some((p) => p.id === id))
+    assert.equal(catalog.find((p) => p.id === id)?.image, image)
     await call(`/api/admin/products/${id}`, { method: 'DELETE', token: admin.token })
     const after = (await call('/api/products')).data
     assert.ok(!after.some((p) => p.id === id))

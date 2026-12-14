@@ -187,11 +187,12 @@ router.get('/products', async (_req, res) => {
 
 router.post('/products', validate(schemas.product), async (req, res) => {
   const { id, name, size, price, mrp, category, badge, description, image, stock } = req.valid
+  if (!image || !/^https:\/\//i.test(image)) return res.status(400).json({ error: 'Upload a product photo before saving' })
   try {
     const row = await one(
       `INSERT INTO products (id, name, size, price, mrp, category, badge, description, image, stock)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [String(id).toLowerCase().replace(/[^a-z0-9-]/g, '-'), name, size || '500 ml', price, mrp ?? price, category || 'Milk', badge || null, description || '', image || '/assets/images/milk1.png', stock ?? 100],
+      [String(id).toLowerCase().replace(/[^a-z0-9-]/g, '-'), name, size || '500 ml', price, mrp ?? price, category || 'Milk', badge || null, description || '', image, stock ?? 100],
     )
     await recordAudit(req, 'product.created', { targetType: 'product', targetId: row.id, meta: { name: row.name, price: num(row.price) } })
     res.status(201).json(adminProduct(row))
