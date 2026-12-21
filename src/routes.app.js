@@ -14,6 +14,16 @@ import { log } from './logger.js'
 const router = Router()
 const num = (v) => Number(v)
 
+// Immutable URLs keep replacements fresh while allowing browser caching.
+router.get('/product-photos/:id', async (req, res, next) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) return res.sendStatus(404)
+  try {
+    const photo = await one('SELECT mime, data FROM product_photos WHERE id=$1', [req.params.id])
+    if (!photo) return res.sendStatus(404)
+    res.set('Cache-Control', 'public, max-age=31536000, immutable').type(photo.mime).send(photo.data)
+  } catch (err) { next(err) }
+})
+
 // Per-account throttling for sensitive writes — keyed by the authenticated
 // user, not IP, so a single compromised or scripted account can't hammer
 // these from many addresses. Only ever mounted after requireUser, so

@@ -567,6 +567,8 @@ productModal.querySelectorAll('[data-close-product]').forEach((el) => el.addEven
 async function uploadChosenPhoto(fileInput, idForName) {
   const file = fileInput?.files?.[0]
   if (!file) return {}
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return { error: 'Use a JPEG, PNG or WebP image' }
+  if (file.size > 5 * 1024 * 1024) return { error: 'Image must be under 5 MB' }
   let dataUrl
   try {
     dataUrl = await new Promise((resolve, reject) => {

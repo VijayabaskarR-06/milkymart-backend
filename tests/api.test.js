@@ -298,3 +298,62 @@ describe('admin', () => {
     assert.equal((await call('/api/admin/orders', { token: s.token })).status, 401)
   })
 })
+
+// A valid PNG with a large ancillary chunk reproduces the old 256 KB parser bug.
+function photoFixture() {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+  const payload = Buffer.concat([Buffer.from('Comment\0'), Buffer.alloc(300000, 65)])
+  const chunk = Buffer.alloc(payload.length + 12)
+  chunk.writeUInt32BE(payload.length)
+  chunk.write('tEXt', 4)
+  payload.copy(chunk, 8)
+  let crc = 0xffffffff
+  for (const byte of chunk.subarray(4, -4)) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+  }
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, chunk.length - 4)
+  return Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)])
+}
+
+describe('product photo upload', () => {
+  test('PNG upload, add, edit and reload preserve the photo bytes', async () => {
+    const png = photoFixture()
+    const upload = async () => {
+      const r = await call('/api/admin/uploads/product-image', { method: 'POST', token: admin.token, body: { dataUrl: `data:image/png;base64,${png.toString('base64')}` } })
+      assert.equal(r.status, 200, JSON.stringify(r.data))
+      return r.data.url
+    }
+    const image = await upload()
+    const id = `photo-test-${Date.now()}`
+    const added = await call('/api/admin/products', { method: 'POST', token: admin.token, body: { id, name: 'PNG test', price: 10, image } })
+    assert.equal(added.status, 201)
+    const check = async (url) => {
+      const products = await call('/api/admin/products', { token: admin.token })
+      assert.equal(products.data.find(p => p.id === id).image, url)
+      const catalog = await call('/api/products')
+      assert.equal(catalog.data.find(p => p.id === id).image, url)
+      const photo = await fetch(url)
+      assert.equal(photo.status, 200)
+      assert.equal(photo.headers.get('content-type'), 'image/png')
+      assert.deepEqual(Buffer.from(await photo.arrayBuffer()), png)
+    }
+    try {
+      await check(image)
+      const replacement = await upload()
+      assert.notEqual(replacement, image)
+      assert.equal((await call(`/api/admin/products/${id}`, { method: 'PATCH', token: admin.token, body: { image: replacement } })).status, 200)
+      await check(replacement)
+      const page = await fetch(BASE + '/admin/')
+      assert.ok(page.headers.get('content-security-policy').includes("img-src 'self' data: https://res.cloudinary.com"))
+    } finally { await call(`/api/admin/products/${id}`, { method: 'DELETE', token: admin.token }) }
+  })
+  test('rejects oversized and invalid photos with useful responses', async () => {
+    const invalid = await call('/api/admin/uploads/product-image', { method: 'POST', token: admin.token, body: { dataUrl: 'data:image/png;base64,aGVsbG8=' } })
+    assert.equal(invalid.status, 400)
+    const oversized = await call('/api/admin/uploads/product-image', { method: 'POST', token: admin.token, body: { dataUrl: 'data:image/png;base64,' + Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64') } })
+    assert.equal(oversized.status, 400)
+    const tooLarge = await call('/api/admin/uploads/product-image', { method: 'POST', token: admin.token, body: { dataUrl: 'x'.repeat(9 * 1024 * 1024) } })
+    assert.equal(tooLarge.status, 413)
+  })
+})

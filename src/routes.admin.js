@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import express from 'express'
 import bcrypt from 'bcryptjs'
-import { storageConfigured, uploadProductImage } from './storage.js'
+import { saveProductPhoto } from './productPhotos.js'
 import { pool, query, one } from './db.js'
 import { requireAdmin, signToken } from './auth.js'
 import { seedDatabase } from './migrate.js'
@@ -167,13 +167,12 @@ router.patch('/orders/:id', validate(schemas.orderStatus), async (req, res) => {
 // Accepts a base64 data URL (bigger body limit than the rest of the API) and
 // returns a CDN URL to store on the product.
 router.post('/uploads/product-image', express.json({ limit: '8mb' }), async (req, res, next) => {
-  if (!storageConfigured) {
-    return res.status(400).json({ error: 'Image storage is not configured', notConfigured: true })
-  }
   try {
-    const result = await uploadProductImage(req.body?.dataUrl, req.body?.name || 'product')
-    if (!result.ok) return res.status(400).json({ error: result.error })
-    res.json({ url: result.url, publicId: result.publicId })
+    const result = await saveProductPhoto(req.body?.dataUrl)
+    if (result.error) return res.status(400).json({ error: result.error })
+    const origin = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
+    log.info('storage.uploaded', { storage: 'postgres', photoId: result.id, bytes: result.bytes })
+    res.json({ url: `${origin}/api/product-photos/${result.id}`, publicId: result.id })
   } catch (err) {
     next(err)
   }
@@ -187,7 +186,7 @@ router.get('/products', async (_req, res) => {
 
 router.post('/products', validate(schemas.product), async (req, res) => {
   const { id, name, size, price, mrp, category, badge, description, image, stock } = req.valid
-  if (!image || !/^https:\/\//i.test(image)) return res.status(400).json({ error: 'Upload a product photo before saving' })
+  if (!image || !/^https?:\/\//i.test(image)) return res.status(400).json({ error: 'Upload a product photo before saving' })
   try {
     const row = await one(
       `INSERT INTO products (id, name, size, price, mrp, category, badge, description, image, stock)

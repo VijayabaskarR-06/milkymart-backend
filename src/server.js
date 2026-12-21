@@ -28,7 +28,7 @@ app.use(
         scriptSrc: ["'self'", "'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:'],
+        imgSrc: ["'self'", 'data:', 'https://res.cloudinary.com'],
         connectSrc: ["'self'"],
       },
     },
@@ -119,6 +119,8 @@ app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '256kb' }),
   }
 })
 
+// Parse photo payloads before the general parser; base64 adds ~33% to 5 MB.
+app.use('/api/admin/uploads/product-image', express.json({ limit: '8mb' }))
 app.use(express.json({ limit: '256kb' }))
 
 // Throttle auth + admin-login endpoints against brute force (production only, so
@@ -170,6 +172,13 @@ app.get('/', (_req, res) => {
 
 // Central error handler so a thrown route never crashes the process.
 app.use((err, req, res, _next) => {
+  if (err.type === 'entity.too.large') {
+    log.warn('request.body_too_large', { path: req.originalUrl })
+    return res.status(413).json({ error: 'Image request is too large. Choose a photo under 5 MB.' })
+  }
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request' })
+  }
   log.error('unhandled', { error: err.message, stack: err.stack?.split('\n')[1]?.trim(), path: req.originalUrl })
   captureError(err, { path: req.originalUrl, method: req.method })
   res.status(500).json({ error: 'Something went wrong on the server' })

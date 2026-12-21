@@ -93,3 +93,14 @@ cd android && ./gradlew assembleRelease   # signed APK
 cd android && ./gradlew bundleRelease      # AAB
 ```
 Signing reads `android/keystore.properties` (kept out of git).
+
+## Product photo storage
+
+Admin product photo uploads are stored in Postgres (`product_photos`, migration
+009), and served at immutable `/api/product-photos/:uuid` URLs. They survive web
+service redeploys and require no Cloudinary credentials. Existing Cloudinary URLs
+continue to display. Include `product_photos` in database backups and capacity
+planning: each image can occupy up to 5 MB. Replacements receive a new UUID to
+avoid stale browser caches. Old photos are retained to preserve existing links.
+The upload JSON limit is 8 MB to accommodate base64; decoded files are limited to
+5 MB, with PNG/JPEG/WebP signatures checked. The regular JSON limit stays 256 KB.
